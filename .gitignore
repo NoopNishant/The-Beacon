@@ -1,0 +1,25 @@
+# Environment & Secrets (NEVER commit .env)
+.env
+.env.*
+!.env.example
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.local
+
+# Backend & Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+backend/storage/diagrams/*.png
+backend/storage/pages/*.png
+
+# OS & Logs
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,584 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { AlertCircle, Eye, EyeOff, FileUp, FolderPlus, ScanSearch, Type, Upload, UploadCloud, X } from 'lucide-react';
+import { useBeaconStore } from '../../store/useBeaconStore';
+import { Region } from '../../types/beacon';
+import { BeaconPulseLoader } from '../motion/BeaconPulseLoader';
+import { EditorialRevealGroup, EditorialRevealItem } from '../motion/EditorialReveal';
+import { HighlightedText, HighlighterLayer } from './HighlighterLayer';
+
+const REGION_STYLE: Record<
+  Region['type'],
+  { stroke: string; fill: string; badgeBg: string; label: string }
+> = {
+  text: {
+    stroke: '#C47347',
+    fill: 'rgba(196, 115, 71, 0.08)',
+    badgeBg: '#C47347',
+    label: 'TEXT',
+  },
+  formula: {
+    stroke: '#D9A05B',
+    fill: 'rgba(217, 160, 91, 0.12)',
+    badgeBg: '#D9A05B',
+    label: 'FORMULA',
+  },
+  diagram: {
+    stroke: '#6F8B5E',
+    fill: 'rgba(197, 212, 184, 0.22)',
+    badgeBg: '#6F8B5E',
+    label: 'DIAGRAM',
+  },
+};
+
+export const NoteIngestion: React.FC = () => {
+  const {
+    documents,
+    units,
+    activeDocId,
+    cvInspectorOpen,
+    toggleCvInspector,
+    loadingModule,
+    ingestError,
+    clearIngestError,
+    ingestNoteFromUpload,
+    createUnit,
+    importBundleFromJson,
+    loadSampleWorkspace,
+  } = useBeaconStore();
+
+  const activeDoc = documents.find((d) => d.id === activeDocId);
+  const [activePageIdx, setActivePageIdx] = useState(0);
+  const [showUploadBox, setShowUploadBox] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [pasteTitle, setPasteTitle] = useState('');
+  const [pasteText, setPasteText] = useState('');
+  const [selectedUnitId, setSelectedUnitId] = useState('');
+  const [newUnitInline, setNewUnitInline] = useState('');
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const bundleInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setActivePageIdx(0);
+  }, [activeDoc?.id]);
+
+  const page = activeDoc
+    ? activeDoc.cv.pages[activePageIdx] || activeDoc.cv.pages[0]
+    : undefined;
+
+  if (loadingModule === 'ingest') {
+    return (
+      <div className="flex h-full items-center justify-center">
+        <BeaconPulseLoader label="Running OpenCV layout segmentation & EasyOCR…" size="lg" />
+      </div>
+    );
+  }
+
+  const handleUploadSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedFile && !pasteText.trim()) return;
+    let resolvedUnitId = selectedUnitId || undefined;
+    if (selectedUnitId === '__new__' && newUnitInline.trim()) {
+      resolvedUnitId = createUnit(newUnitInline.trim()).id;
+    }
+    const ok = await ingestNoteFromUpload({
+      file: selectedFile || undefined,
+      rawText: pasteText.trim() || undefined,
+      title: pasteTitle.trim() || undefined,
+      unitId: resolvedUnitId,
+    });
+    if (ok) {
+      setSelectedFile(null);
+      setPasteTitle('');
+      setPasteText('');
+      setNewUnitInline('');
+      setShowUploadBox(false);
+    }
+  };
+
+  const handleImportBundle = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    importBundleFromJson(await file.text());
+    e.target.value = '';
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      setSelectedFile(file);
+    }
+  };
+
+  if (!activeDoc) {
+    return (
+      <EditorialRevealGroup className="mx-auto max-w-2xl space-y-5 py-6 pb-24">
+        <EditorialRevealItem className="text-center">
+          <h3 className="font-serif text-2xl font-medium text-ink">
+            Start a Fresh Study Session
+          </h3>
+          <p className="mt-1.5 text-sm text-ink-muted">
+            Upload a handwritten/printed note image or PDF, or paste raw lecture text. Everything you generate and highlight is saved automatically.
+          </p>
+        </EditorialRevealItem>
+
+        {ingestError && (
+          <EditorialRevealItem className="flex items-start justify-between gap-3 rounded-2xl border border-beacon-accent/50 bg-highlight-clay/40 p-4 text-xs text-ink">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-beacon-accent" />
+              <div>
+                <p className="font-medium">CV Ingestion Error</p>
+                <p className="mt-0.5 text-ink-muted">{ingestError}</p>
+              </div>
+            </div>
+            <button onClick={clearIngestError} className="p-1 text-ink-muted hover:text-ink">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </EditorialRevealItem>
+        )}
+
+        <EditorialRevealItem className="rounded-2xl border border-border-subtle bg-surface-elevated p-6 shadow-editorial">
+          <form onSubmit={handleUploadSubmit} className="space-y-4">
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={handleDrop}
+              onClick={() => fileInputRef.current?.click()}
+              className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-8 text-center transition-colors ${
+                isDragging
+                  ? 'border-beacon-accent bg-beacon-accent/5'
+                  : 'border-border-subtle bg-canvas hover:border-beacon-accent/50'
+              }`}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".png,.jpg,.jpeg,.pdf"
+                onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                className="hidden"
+              />
+              <UploadCloud className="mb-2.5 h-8 w-8 text-beacon-accent" />
+              {selectedFile ? (
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs font-medium text-ink">
+                    {selectedFile.name}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedFile(null);
+                    }}
+                    className="rounded px-1.5 py-0.5 font-mono text-[10px] text-beacon-accent hover:bg-surface"
+                  >
+                    Clear
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <p className="text-sm font-medium text-ink">
+                    Drop a scanned note or PDF here, or{' '}
+                    <span className="text-beacon-accent underline">browse files</span>
+                  </p>
+                  <p className="mt-1 font-mono text-[11px] text-ink-muted">
+                    Supports .png · .jpg · .jpeg · .pdf
+                  </p>
+                </>
+              )}
+            </div>
+
+            <input
+              type="text"
+              value={pasteTitle}
+              onChange={(e) => setPasteTitle(e.target.value)}
+              placeholder="Note title (e.g., Operating Systems — Deadlocks)"
+              className="w-full rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:border-beacon-accent focus:outline-none"
+            />
+            <textarea
+              rows={5}
+              value={pasteText}
+              onChange={(e) => setPasteText(e.target.value)}
+              placeholder="Or paste your raw study notes here…"
+              className="w-full rounded-xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:border-beacon-accent focus:outline-none"
+            />
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className="flex items-center gap-2 rounded-xl border border-border-subtle bg-canvas px-3 py-2">
+                <FolderPlus className="h-4 w-4 shrink-0 text-beacon-accent" />
+                <select
+                  value={selectedUnitId}
+                  onChange={(e) => setSelectedUnitId(e.target.value)}
+                  className="w-full bg-transparent text-xs text-ink focus:outline-none"
+                >
+                  <option value="">No Unit / Folder (Ungrouped)</option>
+                  {units.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      Unit: {u.name}
+                    </option>
+                  ))}
+                  <option value="__new__">+ Create New Unit / Folder…</option>
+                </select>
+              </div>
+              {selectedUnitId === '__new__' && (
+                <input
+                  type="text"
+                  value={newUnitInline}
+                  onChange={(e) => setNewUnitInline(e.target.value)}
+                  placeholder="New unit name (e.g., Unit 1: OS)"
+                  className="w-full rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-xs text-ink placeholder:text-ink-muted focus:border-beacon-accent focus:outline-none"
+                />
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => bundleInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 font-mono text-[11px] text-beacon-accent underline hover:brightness-90"
+                >
+                  <Upload className="h-3 w-3" />
+                  <span>Import saved unit / session (.json)</span>
+                </button>
+                <input
+                  ref={bundleInputRef}
+                  type="file"
+                  accept=".json"
+                  onChange={handleImportBundle}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={loadSampleWorkspace}
+                  className="font-mono text-[11px] text-ink-muted underline hover:text-ink"
+                >
+                  Load demo
+                </button>
+              </div>
+              <button
+                type="submit"
+                disabled={!selectedFile && !pasteText.trim()}
+                className="rounded-xl bg-beacon-accent px-5 py-2.5 text-xs font-semibold text-surface-elevated shadow-sm hover:brightness-105 disabled:opacity-50"
+              >
+                Ingest & Open Workspace
+              </button>
+            </div>
+          </form>
+        </EditorialRevealItem>
+      </EditorialRevealGroup>
+    );
+  }
+
+  return (
+    <EditorialRevealGroup className="space-y-5 pb-24">
+      {/* Header Bar */}
+      <EditorialRevealItem className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border-subtle bg-surface-elevated p-4 shadow-editorial">
+        <div>
+          <div className="flex items-center gap-2">
+            <ScanSearch className="h-4 w-4 text-beacon-accent" />
+            <h3 className="font-serif text-lg font-medium text-ink">
+              Source Note & CV Layout Inspector
+            </h3>
+          </div>
+          <p className="mt-0.5 text-xs text-ink-muted">
+            OpenCV contour segmentation classifies text, formulas, and diagrams with per-region OCR confidence.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => {
+              clearIngestError();
+              setShowUploadBox((v) => !v);
+            }}
+            className="flex items-center gap-1.5 rounded-xl border border-border-subtle bg-canvas px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-surface"
+          >
+            <FileUp className="h-3.5 w-3.5 text-beacon-accent" />
+            <span>Upload / Paste Note</span>
+          </button>
+
+          <button
+            onClick={toggleCvInspector}
+            className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
+              cvInspectorOpen
+                ? 'border-beacon-accent bg-beacon-accent text-surface-elevated'
+                : 'border-border-subtle bg-canvas text-ink-muted hover:text-ink'
+            }`}
+          >
+            {cvInspectorOpen ? (
+              <Eye className="h-3.5 w-3.5" />
+            ) : (
+              <EyeOff className="h-3.5 w-3.5" />
+            )}
+            <span>CV Inspector</span>
+          </button>
+        </div>
+      </EditorialRevealItem>
+
+      {/* Backend Error Banner */}
+      {ingestError && (
+        <EditorialRevealItem className="flex items-start justify-between gap-3 rounded-2xl border border-beacon-accent/50 bg-highlight-clay/40 p-4 text-xs text-ink">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-beacon-accent" />
+            <div>
+              <p className="font-medium">CV Ingestion Error</p>
+              <p className="mt-0.5 text-ink-muted">{ingestError}</p>
+            </div>
+          </div>
+          <button
+            onClick={clearIngestError}
+            className="rounded p-1 text-ink-muted hover:bg-surface hover:text-ink"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </EditorialRevealItem>
+      )}
+
+      {/* Real Upload / Paste Drawer */}
+      {showUploadBox && (
+        <EditorialRevealItem className="rounded-2xl border border-beacon-accent/40 bg-surface-elevated p-4 shadow-editorial">
+          <form onSubmit={handleUploadSubmit} className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[11px] uppercase tracking-wider text-beacon-accent">
+                POST /api/cv/ingest · OpenCV + PyMuPDF + EasyOCR
+              </span>
+              <span className="font-mono text-[11px] text-ink-muted">
+                .png · .jpg · .jpeg · .pdf
+              </span>
+            </div>
+
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={handleDrop}
+              onClick={() => fileInputRef.current?.click()}
+              className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-5 text-center transition-colors ${
+                isDragging
+                  ? 'border-beacon-accent bg-beacon-accent/5'
+                  : 'border-border-subtle bg-canvas hover:border-beacon-accent/50'
+              }`}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".png,.jpg,.jpeg,.pdf"
+                onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                className="hidden"
+              />
+              <UploadCloud className="mb-2 h-6 w-6 text-beacon-accent" />
+              {selectedFile ? (
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs font-medium text-ink">
+                    {selectedFile.name}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedFile(null);
+                    }}
+                    className="rounded px-1.5 py-0.5 font-mono text-[10px] text-beacon-accent hover:bg-surface"
+                  >
+                    Clear
+                  </button>
+                </div>
+              ) : (
+                <p className="text-xs text-ink-muted">
+                  Drag & drop a scanned note image or PDF here, or{' '}
+                  <span className="font-medium text-beacon-accent underline">browse</span>
+                </p>
+              )}
+            </div>
+
+            <input
+              type="text"
+              value={pasteTitle}
+              onChange={(e) => setPasteTitle(e.target.value)}
+              placeholder="Optional title (e.g., Fluid Mechanics — Bernoulli Derivation)"
+              className="w-full rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-beacon-accent focus:outline-none"
+            />
+            <textarea
+              rows={3}
+              value={pasteText}
+              onChange={(e) => setPasteText(e.target.value)}
+              placeholder="Or paste raw lecture notes directly (if no file is selected)…"
+              className="w-full rounded-xl border border-border-subtle bg-canvas px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-beacon-accent focus:outline-none"
+            />
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className="flex items-center gap-2 rounded-xl border border-border-subtle bg-canvas px-3 py-1.5">
+                <FolderPlus className="h-3.5 w-3.5 shrink-0 text-beacon-accent" />
+                <select
+                  value={selectedUnitId}
+                  onChange={(e) => setSelectedUnitId(e.target.value)}
+                  className="w-full bg-transparent text-xs text-ink focus:outline-none"
+                >
+                  <option value="">No Unit / Folder (Ungrouped)</option>
+                  {units.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      Unit: {u.name}
+                    </option>
+                  ))}
+                  <option value="__new__">+ Create New Unit / Folder…</option>
+                </select>
+              </div>
+              {selectedUnitId === '__new__' && (
+                <input
+                  type="text"
+                  value={newUnitInline}
+                  onChange={(e) => setNewUnitInline(e.target.value)}
+                  placeholder="New unit name…"
+                  className="w-full rounded-xl border border-border-subtle bg-canvas px-3 py-1.5 text-xs text-ink placeholder:text-ink-muted focus:border-beacon-accent focus:outline-none"
+                />
+              )}
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowUploadBox(false)}
+                className="rounded-xl px-3 py-1.5 text-xs font-medium text-ink-muted hover:bg-surface"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!selectedFile && !pasteText.trim()}
+                className="rounded-xl bg-beacon-accent px-4 py-1.5 text-xs font-semibold text-surface-elevated hover:brightness-105 disabled:opacity-50"
+              >
+                Run CV Ingestion
+              </button>
+            </div>
+          </form>
+        </EditorialRevealItem>
+      )}
+
+      {/* CV Inspector Legend + Multi-page Selector */}
+      {page && (
+        <EditorialRevealItem className="flex flex-wrap items-center justify-between gap-3 px-1">
+          {cvInspectorOpen ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="font-mono text-[11px] text-ink-muted">Detected Regions:</span>
+              {(['text', 'formula', 'diagram'] as const).map((type) => (
+                <span
+                  key={type}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface-elevated px-2.5 py-0.5 font-mono text-[11px] text-ink"
+                >
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: REGION_STYLE[type].stroke }}
+                  />
+                  {REGION_STYLE[type].label}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <div />
+          )}
+
+          {activeDoc.cv.pages.length > 1 && (
+            <div className="flex items-center gap-1 rounded-lg border border-border-subtle bg-surface p-0.5">
+              {activeDoc.cv.pages.map((p, idx) => (
+                <button
+                  key={p.page_num}
+                  onClick={() => setActivePageIdx(idx)}
+                  className={`rounded-md px-2.5 py-1 font-mono text-[11px] transition-colors ${
+                    idx === activePageIdx
+                      ? 'bg-surface-elevated text-ink shadow-sm'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  Page {p.page_num}
+                </button>
+              ))}
+            </div>
+          )}
+        </EditorialRevealItem>
+      )}
+
+      {/* Scanned Note Image + SVG Bounding Box Overlay */}
+      {page && (
+        <EditorialRevealItem className="overflow-hidden rounded-2xl border border-border-subtle bg-surface-elevated p-3 shadow-editorial">
+          <div className="relative mx-auto w-full max-w-3xl overflow-hidden rounded-xl border border-border-subtle bg-canvas">
+            <img
+              src={page.image_url}
+              alt={activeDoc.title}
+              className="block h-auto w-full select-none"
+            />
+            {cvInspectorOpen && (
+              <svg
+                viewBox={`0 0 ${page.width} ${page.height}`}
+                className="pointer-events-none absolute inset-0 h-full w-full"
+              >
+                {page.regions.map((reg, idx) => {
+                  const [x, y, w, h] = reg.bbox;
+                  const style = REGION_STYLE[reg.type];
+                  const confPct = `${Math.round(reg.confidence * 100)}%`;
+                  return (
+                    <g key={idx}>
+                      <rect
+                        x={x}
+                        y={y}
+                        width={w}
+                        height={h}
+                        rx={6}
+                        fill={style.fill}
+                        stroke={style.stroke}
+                        strokeWidth={2}
+                        strokeDasharray={reg.type === 'diagram' ? '6 4' : undefined}
+                      />
+                      <rect
+                        x={x}
+                        y={Math.max(0, y - 20)}
+                        width={108}
+                        height={20}
+                        rx={4}
+                        fill={style.badgeBg}
+                      />
+                      <text
+                        x={x + 6}
+                        y={Math.max(14, y - 6)}
+                        fill="#FAF7F2"
+                        fontSize="11"
+                        fontFamily="JetBrains Mono, monospace"
+                        fontWeight="500"
+                      >
+                        {style.label} {confPct}
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
+            )}
+          </div>
+        </EditorialRevealItem>
+      )}
+
+      {/* Extracted OCR Text (Highlightable + Persistent Inline Highlights) */}
+      <EditorialRevealItem className="rounded-2xl border border-border-subtle bg-surface-elevated p-5 shadow-editorial">
+        <div className="mb-3 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Type className="h-4 w-4 text-beacon-accent" />
+            <h4 className="font-serif text-base font-medium text-ink">
+              Extracted OCR Transcript
+            </h4>
+          </div>
+          <span className="font-mono text-[11px] text-ink-muted">
+            Select text to highlight or add margin note
+          </span>
+        </div>
+        <HighlighterLayer sourceModule="ingest" anchorId="ingest-raw-text">
+          <div className="whitespace-pre-wrap rounded-xl border border-border-subtle bg-canvas p-4 font-sans text-sm leading-relaxed text-ink">
+            <HighlightedText text={activeDoc.cv.raw_text} anchorId="ingest-raw-text" />
+          </div>
+        </HighlighterLayer>
+      </EditorialRevealItem>
+    </EditorialRevealGroup>
+  );
+};

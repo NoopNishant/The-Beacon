@@ -1,0 +1,56 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    background-color: #F6F2EA;
+    color: #241E1B;
+    font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  }
+
+  h1, h2, h3, .font-editorial {
+    font-family: 'Newsreader', Georgia, serif;
+  }
+}
+
+/* Custom warm scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #DDD3C2;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #C5B8A3;
+}
+
+/* React Flow warm overrides */
+.react-flow__attribution {
+  display: none !important;
+}
+
+.react-flow__controls {
+  border: 1px solid #DDD3C2 !important;
+  border-radius: 10px !important;
+  overflow: hidden;
+  box-shadow: 0 4px 16px -4px rgba(36, 30, 27, 0.08) !important;
+}
+
+.react-flow__controls-button {
+  background: #FAF7F2 !important;
+  border-bottom: 1px solid #DDD3C2 !important;
+  color: #241E1B !important;
+}
+
+.react-flow__controls-button:hover {
+  background: #EDE6D8 !important;
+}
