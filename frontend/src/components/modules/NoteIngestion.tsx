@@ -103,6 +103,31 @@ export const NoteIngestion: React.FC = () => {
     e.target.value = '';
   };
 
+  const handleLoadPublicDemoPng = async () => {
+    const res = await fetch('/demo_files/sample_thermo_note.png');
+    const blob = await res.blob();
+    const file = new File([blob], 'sample_thermo_note.png', { type: 'image/png' });
+    await ingestNoteFromUpload({
+      file,
+      title: 'Thermodynamics — Carnot Cycle (CV Scan)',
+    });
+  };
+
+  const handleLoadPublicDemoTxt = async () => {
+    const res = await fetch('/demo_files/os_deadlocks_notes.txt');
+    const text = await res.text();
+    await ingestNoteFromUpload({
+      rawText: text,
+      title: "Operating Systems — Deadlocks & Banker's Algorithm",
+    });
+  };
+
+  const handleLoadPublicDemoUnit = async () => {
+    const res = await fetch('/demo_files/os_unit_demo.beacon-unit.json');
+    const json = await res.text();
+    importBundleFromJson(json);
+  };
+
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
@@ -158,7 +183,7 @@ export const NoteIngestion: React.FC = () => {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".png,.jpg,.jpeg,.pdf"
+                accept=".png,.jpg,.jpeg,.pdf,.ppt,.pptx,.doc,.docx,.txt,.md"
                 onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
                 className="hidden"
               />
@@ -186,7 +211,7 @@ export const NoteIngestion: React.FC = () => {
                     <span className="text-beacon-accent underline">browse files</span>
                   </p>
                   <p className="mt-1 font-mono text-[11px] text-ink-muted">
-                    Supports .png · .jpg · .jpeg · .pdf
+                    Supports .png · .jpg · .pdf (up to 50 pages) · .ppt/.pptx · .doc/.docx · .txt
                   </p>
                 </>
               )}
@@ -270,6 +295,55 @@ export const NoteIngestion: React.FC = () => {
             </div>
           </form>
         </EditorialRevealItem>
+
+        <EditorialRevealItem className="rounded-2xl border border-border-subtle bg-surface/60 p-4">
+          <div className="mb-2.5 flex items-center justify-between">
+            <span className="font-mono text-[11px] uppercase tracking-wider text-ink-muted">
+              Ready-to-Run Demo Files
+            </span>
+            <span className="font-mono text-[10px] text-ink-muted">
+              Click any file to load it immediately
+            </span>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <button
+              type="button"
+              onClick={handleLoadPublicDemoPng}
+              className="rounded-xl border border-border-subtle bg-surface-elevated p-3 text-left transition-colors hover:border-beacon-accent/60"
+            >
+              <p className="font-mono text-[11px] font-medium text-beacon-accent">
+                sample_thermo_note.png
+              </p>
+              <p className="mt-0.5 text-[11px] text-ink-muted">
+                Scanned note → Run OpenCV &amp; CV Inspector
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={handleLoadPublicDemoTxt}
+              className="rounded-xl border border-border-subtle bg-surface-elevated p-3 text-left transition-colors hover:border-beacon-accent/60"
+            >
+              <p className="font-mono text-[11px] font-medium text-beacon-accent">
+                os_deadlocks_notes.txt
+              </p>
+              <p className="mt-0.5 text-[11px] text-ink-muted">
+                Raw OS notes → Test Illuminate All
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={handleLoadPublicDemoUnit}
+              className="rounded-xl border border-border-subtle bg-surface-elevated p-3 text-left transition-colors hover:border-beacon-accent/60"
+            >
+              <p className="font-mono text-[11px] font-medium text-beacon-accent">
+                os_unit_demo.beacon-unit.json
+              </p>
+              <p className="mt-0.5 text-[11px] text-ink-muted">
+                Full Unit 1 folder + quiz &amp; highlights
+              </p>
+            </button>
+          </div>
+        </EditorialRevealItem>
       </EditorialRevealGroup>
     );
   }
@@ -348,7 +422,7 @@ export const NoteIngestion: React.FC = () => {
                 POST /api/cv/ingest · OpenCV + PyMuPDF + EasyOCR
               </span>
               <span className="font-mono text-[11px] text-ink-muted">
-                .png · .jpg · .jpeg · .pdf
+                .png · .jpg · .pdf (50p) · .ppt/.pptx · .doc/.docx
               </span>
             </div>
 
@@ -369,7 +443,7 @@ export const NoteIngestion: React.FC = () => {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".png,.jpg,.jpeg,.pdf"
+                accept=".png,.jpg,.jpeg,.pdf,.ppt,.pptx,.doc,.docx,.txt,.md"
                 onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
                 className="hidden"
               />
