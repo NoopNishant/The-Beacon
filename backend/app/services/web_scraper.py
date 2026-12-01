@@ -56,7 +56,7 @@ async def _search_duckduckgo(query: str, max_results: int = 4) -> list[dict[str,
 async def _search_tavily(query: str, max_results: int = 4) -> list[dict[str, str]]:
     if not settings.tavily_api_key:
         return []
-    async with httpx.AsyncClient(timeout=20.0) as client:
+    async with httpx.AsyncClient(timeout=20.0, verify=settings.ssl_verify) as client:
         resp = await client.post(
             "https://api.tavily.com/search",
             json={
@@ -81,7 +81,7 @@ async def _search_tavily(query: str, max_results: int = 4) -> list[dict[str, str
 async def _search_serper(query: str, max_results: int = 4) -> list[dict[str, str]]:
     if not settings.serper_api_key:
         return []
-    async with httpx.AsyncClient(timeout=20.0) as client:
+    async with httpx.AsyncClient(timeout=20.0, verify=settings.ssl_verify) as client:
         resp = await client.post(
             "https://google.serper.dev/search",
             headers={"X-API-KEY": settings.serper_api_key, "Content-Type": "application/json"},
@@ -108,22 +108,22 @@ async def discover_resources(
 
     provider = settings.search_provider.lower().strip()
     suffix = (
-        '"previous year questions" OR "exam paper" OR "solved question"'
+        '("previous year questions" OR "past exam" OR "solved question paper" OR "important questions")'
         if mode == "pyq"
-        else '"lecture notes" OR "study guide" OR "summary"'
+        else '("lecture notes" OR "study guide" OR "pdf notes" OR "cheat sheet")'
     )
 
     seen_urls: set[str] = set()
     items: list[SearchResultItem] = []
 
-    for topic in topics[:4]:
+    for topic in topics[:6]:
         query = f"{topic} {suffix}"
         if provider == "tavily":
-            raw_results = await _search_tavily(query)
+            raw_results = await _search_tavily(query, max_results=6)
         elif provider == "serper":
-            raw_results = await _search_serper(query)
+            raw_results = await _search_serper(query, max_results=6)
         else:
-            raw_results = await _search_duckduckgo(query)
+            raw_results = await _search_duckduckgo(query, max_results=6)
 
         for r in raw_results:
             url = r["url"]
