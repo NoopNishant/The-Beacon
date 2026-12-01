@@ -1,0 +1,15 @@
+CS 301 — Operating Systems: Deadlocks & Banker's Algorithm
+
+1. Definition
+A deadlock is a permanent blocking of a set of processes that either compete for system resources or communicate with each other.
+
+2. Four Coffman Conditions (Necessary & Sufficient)
+- Mutual Exclusion: At least one resource must be held in a non-shareable mode.
+- Hold and Wait: A process is holding at least one resource and waiting to acquire additional resources held by other processes.
+- No Preemption: Resources cannot be forcibly taken away; they must be released voluntarily.
+- Circular Wait: A closed chain of processes exists, where each process holds at least one resource needed by the next process in the chain.
+
+3. Handling Strategies
+- Prevention: Design the system so at least one of the four Coffman conditions can never hold.
+- Avoidance (Banker's Algorithm): Before granting a resource request, simulate allocation and verify that at least one Safe Sequence exists using Need = Max - Allocation.
+- Detection & Recovery: Periodically run a wait-for graph cycle check and recover via process termination or resource preemption.
