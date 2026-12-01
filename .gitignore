@@ -18,6 +18,7 @@ venv/
 env/
 backend/storage/diagrams/*.png
 backend/storage/pages/*.png
+backend/storage/originals/
 
 # OS & Logs
 .DS_Store
