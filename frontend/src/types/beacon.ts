@@ -36,6 +36,8 @@ export interface CVIngestResponse {
   doc_id: string;
   title: string;
   raw_text: string;
+  original_file_url?: string | null;
+  file_ext?: string | null;
   pages: PageInfo[];
   diagrams: DiagramInfo[];
 }
