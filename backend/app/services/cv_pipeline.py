@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import io
 import logging
+import re
 import uuid
 from pathlib import Path
 from typing import Optional
@@ -12,6 +14,7 @@ from app.schemas import CVIngestResponse, DiagramInfo, PageInfo, Region
 
 logger = logging.getLogger(__name__)
 
+MAX_PDF_PAGES = 50
 STORAGE_ROOT = Path(__file__).resolve().parent.parent.parent / "storage"
 DIAGRAMS_DIR = STORAGE_ROOT / "diagrams"
 PAGES_DIR = STORAGE_ROOT / "pages"
@@ -121,20 +124,17 @@ def _classify_region(
     aspect = w / max(h, 1)
     pixel_density = float(np.count_nonzero(thresh_roi)) / max(area, 1)
 
-    # Ink variance across horizontal row projections
     row_sums = np.sum(thresh_roi > 0, axis=1).astype(np.float32)
     ink_variance = float(np.std(row_sums) / max(w, 1)) if len(row_sums) > 0 else 0.0
 
     rel_h = h / max(page_h, 1)
     rel_w = w / max(page_w, 1)
 
-    # Large tall blocks with lower density or high structural spread -> diagram
     if (rel_h > 0.14 and rel_w > 0.22 and pixel_density < 0.28) or (
         area > 0.05 * page_w * page_h and aspect < 2.8 and pixel_density < 0.24
     ):
         return "diagram"
 
-    # Compact, centered/medium-width blocks with moderate aspect & sparse ink -> formula
     if 1.8 <= aspect <= 7.5 and 0.025 <= rel_h <= 0.10 and ink_variance < 0.14 and pixel_density < 0.22:
         return "formula"
 
@@ -146,16 +146,16 @@ def _segment_page(
     page_num: int,
     image_bgr: np.ndarray,
     base_url: str,
+    *,
+    embedded_text: Optional[str] = None,
 ) -> tuple[PageInfo, list[DiagramInfo], list[str]]:
     deskewed_bgr, thresh = _preprocess_and_deskew(image_bgr)
     page_h, page_w = deskewed_bgr.shape[:2]
 
-    # Save processed page image for CV Inspector overlay
     page_filename = f"{doc_id}_p{page_num}.png"
     cv2.imwrite(str(PAGES_DIR / page_filename), deskewed_bgr)
     page_image_url = f"{base_url}/storage/pages/{page_filename}"
 
-    # Morphological dilation to group lines/blocks into layout regions
     kx = max(15, page_w // 45)
     ky = max(8, page_h // 90)
     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (kx, ky))
@@ -170,12 +170,15 @@ def _segment_page(
         if w * h >= min_area and w > 30 and h > 16:
             boxes.append((x, y, w, h))
 
-    # Sort top-to-bottom, left-to-right
     boxes.sort(key=lambda b: (b[1] // 40, b[0]))
 
     regions: list[Region] = []
     diagrams: list[DiagramInfo] = []
     page_texts: list[str] = []
+    has_embedded = bool(embedded_text and len(embedded_text.strip()) > 20)
+
+    if has_embedded and embedded_text:
+        page_texts.append(f"[Page {page_num}]\n{embedded_text.strip()}")
 
     for idx, (x, y, w, h) in enumerate(boxes):
         roi_thresh = thresh[y : y + h, x : x + w]
@@ -204,17 +207,28 @@ def _segment_page(
                 )
             )
         else:
-            extracted_text, conf = _run_ocr_on_crop(roi_bgr)
-            if extracted_text:
-                page_texts.append(extracted_text)
-            regions.append(
-                Region(
-                    type=reg_type,  # "text" or "formula"
-                    bbox=[int(x), int(y), int(w), int(h)],
-                    confidence=conf if conf > 0 else 0.85,
-                    text=extracted_text or None,
+            if has_embedded:
+                # Skip slow OCR when PDF already provides crisp embedded digital text
+                regions.append(
+                    Region(
+                        type=reg_type,
+                        bbox=[int(x), int(y), int(w), int(h)],
+                        confidence=0.96,
+                        text=None,
+                    )
                 )
-            )
+            else:
+                extracted_text, conf = _run_ocr_on_crop(roi_bgr)
+                if extracted_text:
+                    page_texts.append(extracted_text)
+                regions.append(
+                    Region(
+                        type=reg_type,
+                        bbox=[int(x), int(y), int(w), int(h)],
+                        confidence=conf if conf > 0 else 0.85,
+                        text=extracted_text or None,
+                    )
+                )
 
     page_info = PageInfo(
         page_num=page_num,
@@ -226,26 +240,170 @@ def _segment_page(
     return page_info, diagrams, page_texts
 
 
-def _pdf_bytes_to_images(pdf_bytes: bytes) -> list[np.ndarray]:
+def _extract_pdf_pages(pdf_bytes: bytes) -> tuple[list[tuple[Optional[np.ndarray], str]], int]:
+    """Return list of (optional_bgr_image, embedded_text) up to MAX_PDF_PAGES."""
     try:
         import fitz  # PyMuPDF
-    except Exception as exc:
-        raise RuntimeError(f"PyMuPDF (fitz) could not be loaded: {exc}") from exc
 
-    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-    images: list[np.ndarray] = []
-    for page in doc:
-        pix = page.get_pixmap(dpi=180)
-        img_np = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
-        if pix.n == 4:
-            img_bgr = cv2.cvtColor(img_np, cv2.COLOR_RGBA2BGR)
-        elif pix.n == 3:
-            img_bgr = cv2.cvtColor(img_np, cv2.COLOR_RGB2BGR)
-        else:
-            img_bgr = cv2.cvtColor(img_np, cv2.COLOR_GRAY2BGR)
-        images.append(img_bgr)
-    doc.close()
-    return images
+        doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+        total_pages = len(doc)
+        cap = min(total_pages, MAX_PDF_PAGES)
+        dpi = 120 if cap > 15 else 160
+        out: list[tuple[Optional[np.ndarray], str]] = []
+        for idx in range(cap):
+            page = doc[idx]
+            text = page.get_text("text").strip()
+            pix = page.get_pixmap(dpi=dpi)
+            img_np = np.frombuffer(pix.samples, dtype=np.uint8).reshape(
+                pix.height, pix.width, pix.n
+            )
+            if pix.n == 4:
+                img_bgr = cv2.cvtColor(img_np, cv2.COLOR_RGBA2BGR)
+            elif pix.n == 3:
+                img_bgr = cv2.cvtColor(img_np, cv2.COLOR_RGB2BGR)
+            else:
+                img_bgr = cv2.cvtColor(img_np, cv2.COLOR_GRAY2BGR)
+            out.append((img_bgr, text))
+        doc.close()
+        return out, total_pages
+    except Exception as fitz_exc:
+        logger.warning("PyMuPDF failed (%s); falling back to pypdf text extraction.", fitz_exc)
+        try:
+            from pypdf import PdfReader
+
+            reader = PdfReader(io.BytesIO(pdf_bytes))
+            total_pages = len(reader.pages)
+            cap = min(total_pages, MAX_PDF_PAGES)
+            out = []
+            for idx in range(cap):
+                txt = (reader.pages[idx].extract_text() or "").strip()
+                out.append((None, txt))
+            return out, total_pages
+        except Exception as pypdf_exc:
+            raise RuntimeError(f"Could not parse PDF: {pypdf_exc}") from pypdf_exc
+
+
+def _save_embedded_image_blob(
+    doc_id: str, idx: int, page_num: int, blob: bytes, base_url: str, label: str
+) -> Optional[DiagramInfo]:
+    try:
+        arr = np.frombuffer(blob, dtype=np.uint8)
+        img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        if img is None or img.shape[0] < 40 or img.shape[1] < 40:
+            return None
+        diag_id = f"{doc_id}_emb_{idx}"
+        diag_filename = f"{doc_id}_emb_{idx}.png"
+        cv2.imwrite(str(DIAGRAMS_DIR / diag_filename), img)
+        return DiagramInfo(
+            id=diag_id,
+            url=f"{base_url}/storage/diagrams/{diag_filename}",
+            caption=label,
+            page_num=page_num,
+        )
+    except Exception:
+        return None
+
+
+def _extract_pptx(
+    doc_id: str, file_bytes: bytes, base_url: str
+) -> tuple[str, list[DiagramInfo]]:
+    from pptx import Presentation
+
+    prs = Presentation(io.BytesIO(file_bytes))
+    slide_texts: list[str] = []
+    diagrams: list[DiagramInfo] = []
+    img_counter = 0
+
+    for slide_num, slide in enumerate(prs.slides, start=1):
+        parts: list[str] = [f"## Slide {slide_num}"]
+        for shape in slide.shapes:
+            if shape.has_text_frame:
+                txt = "\n".join(
+                    p.text.strip() for p in shape.text_frame.paragraphs if p.text.strip()
+                )
+                if txt:
+                    parts.append(txt)
+            if shape.has_table:
+                for row in shape.table.rows:
+                    row_txt = " | ".join(c.text.strip() for c in row.cells if c.text.strip())
+                    if row_txt:
+                        parts.append(row_txt)
+            if shape.shape_type == 13:  # PICTURE
+                try:
+                    img_counter += 1
+                    diag = _save_embedded_image_blob(
+                        doc_id,
+                        img_counter,
+                        slide_num,
+                        shape.image.blob,
+                        base_url,
+                        f"Slide {slide_num} Figure",
+                    )
+                    if diag:
+                        diagrams.append(diag)
+                except Exception:
+                    pass
+
+        if slide.has_notes_slide and slide.notes_slide.notes_text_frame:
+            notes = slide.notes_slide.notes_text_frame.text.strip()
+            if notes:
+                parts.append(f"[Speaker Notes]: {notes}")
+
+        if len(parts) > 1:
+            slide_texts.append("\n".join(parts))
+
+    return "\n\n".join(slide_texts).strip(), diagrams
+
+
+def _extract_docx(
+    doc_id: str, file_bytes: bytes, base_url: str
+) -> tuple[str, list[DiagramInfo]]:
+    from docx import Document
+
+    doc = Document(io.BytesIO(file_bytes))
+    chunks: list[str] = []
+
+    for para in doc.paragraphs:
+        txt = para.text.strip()
+        if txt:
+            chunks.append(txt)
+
+    for table in doc.tables:
+        for row in table.rows:
+            row_txt = " | ".join(c.text.strip() for c in row.cells if c.text.strip())
+            if row_txt:
+                chunks.append(row_txt)
+
+    diagrams: list[DiagramInfo] = []
+    img_counter = 0
+    for rel in doc.part.rels.values():
+        if "image" in rel.target_ref:
+            try:
+                img_counter += 1
+                diag = _save_embedded_image_blob(
+                    doc_id,
+                    img_counter,
+                    1,
+                    rel.target_part.blob,
+                    base_url,
+                    f"Document Figure {img_counter}",
+                )
+                if diag:
+                    diagrams.append(diag)
+            except Exception:
+                pass
+
+    return "\n\n".join(chunks).strip(), diagrams
+
+
+def _extract_legacy_binary_text(file_bytes: bytes) -> str:
+    """Best-effort readable text extraction for legacy binary .ppt/.doc files."""
+    ascii_runs = re.findall(rb"[A-Za-z0-9 ,.;:!?()/\-\n]{6,}", file_bytes)
+    utf16_runs = re.findall(rb"(?:[A-Za-z0-9 ,.;:!?()/\-]\x00){6,}", file_bytes)
+    decoded_utf16 = [r.decode("utf-16-le", errors="ignore").strip() for r in utf16_runs]
+    decoded_ascii = [r.decode("ascii", errors="ignore").strip() for r in ascii_runs]
+    combined = [s for s in (decoded_utf16 + decoded_ascii) if len(s) >= 8]
+    return "\n".join(combined[:600]).strip()
 
 
 def process_cv_ingest(
@@ -272,36 +430,103 @@ def process_cv_ingest(
         raise ValueError("Either a file upload or raw_text must be provided.")
 
     ext = Path(filename).suffix.lower()
-    page_images: list[np.ndarray] = []
+    resolved_title = title or Path(filename).stem.replace("_", " ").replace("-", " ").title()
 
-    if ext == ".pdf":
-        page_images = _pdf_bytes_to_images(file_bytes)
-    elif ext in {".png", ".jpg", ".jpeg"}:
-        arr = np.frombuffer(file_bytes, dtype=np.uint8)
-        img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-        if img is None:
-            raise ValueError("Could not decode uploaded image.")
-        page_images = [img]
-    else:
-        raise ValueError(f"Unsupported file type: {ext}. Allowed: .png, .jpg, .jpeg, .pdf")
+    if ext in {".txt", ".md"}:
+        text = file_bytes.decode("utf-8", errors="replace").strip()
+        return CVIngestResponse(
+            doc_id=doc_id,
+            title=resolved_title,
+            raw_text=text,
+            pages=[],
+            diagrams=[],
+        )
+
+    if ext == ".pptx":
+        text, diagrams = _extract_pptx(doc_id, file_bytes, clean_base)
+        return CVIngestResponse(
+            doc_id=doc_id,
+            title=resolved_title,
+            raw_text=text or "No readable text found in PowerPoint deck.",
+            pages=[],
+            diagrams=diagrams,
+        )
+
+    if ext == ".ppt":
+        text = _extract_legacy_binary_text(file_bytes)
+        return CVIngestResponse(
+            doc_id=doc_id,
+            title=resolved_title,
+            raw_text=text or "Legacy .ppt binary file had limited readable text; save as .pptx or .pdf for full extraction.",
+            pages=[],
+            diagrams=[],
+        )
+
+    if ext == ".docx":
+        text, diagrams = _extract_docx(doc_id, file_bytes, clean_base)
+        return CVIngestResponse(
+            doc_id=doc_id,
+            title=resolved_title,
+            raw_text=text or "No readable text found in Word document.",
+            pages=[],
+            diagrams=diagrams,
+        )
+
+    if ext == ".doc":
+        text = _extract_legacy_binary_text(file_bytes)
+        return CVIngestResponse(
+            doc_id=doc_id,
+            title=resolved_title,
+            raw_text=text or "Legacy .doc binary file had limited readable text; save as .docx or .pdf for full extraction.",
+            pages=[],
+            diagrams=[],
+        )
 
     pages: list[PageInfo] = []
     all_diagrams: list[DiagramInfo] = []
     all_texts: list[str] = []
 
-    for idx, img_bgr in enumerate(page_images, start=1):
-        p_info, p_diags, p_texts = _segment_page(doc_id, idx, img_bgr, clean_base)
+    if ext == ".pdf":
+        pdf_pages, total_pages = _extract_pdf_pages(file_bytes)
+        for idx, (img_bgr, emb_text) in enumerate(pdf_pages, start=1):
+            if img_bgr is not None:
+                # For large PDFs (>15 pages), run CV layout/diagram detection on first 15 pages
+                # and keep fast text extraction on pages 16..50 so 50-page PDFs stay fast
+                if idx <= 15 or not emb_text:
+                    p_info, p_diags, p_texts = _segment_page(
+                        doc_id, idx, img_bgr, clean_base, embedded_text=emb_text
+                    )
+                    pages.append(p_info)
+                    all_diagrams.extend(p_diags)
+                    all_texts.extend(p_texts)
+                elif emb_text:
+                    all_texts.append(f"[Page {idx}]\n{emb_text}")
+            elif emb_text:
+                all_texts.append(f"[Page {idx}]\n{emb_text}")
+
+        if total_pages > MAX_PDF_PAGES:
+            all_texts.append(
+                f"\n[Note: Document has {total_pages} pages; processed the first {MAX_PDF_PAGES} pages.]"
+            )
+    elif ext in {".png", ".jpg", ".jpeg"}:
+        arr = np.frombuffer(file_bytes, dtype=np.uint8)
+        img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        if img is None:
+            raise ValueError("Could not decode uploaded image.")
+        p_info, p_diags, p_texts = _segment_page(doc_id, 1, img, clean_base)
         pages.append(p_info)
         all_diagrams.extend(p_diags)
         all_texts.extend(p_texts)
+    else:
+        raise ValueError(
+            f"Unsupported file type: {ext}. Allowed: .png, .jpg, .jpeg, .pdf, .ppt, .pptx, .doc, .docx, .txt, .md"
+        )
 
     combined_text = "\n\n".join(all_texts).strip()
     if not combined_text:
         combined_text = (
-            "OCR extracted 0 text blocks (EasyOCR/Tesseract may not be installed or image had no legible text)."
+            "OCR extracted 0 text blocks (EasyOCR/Tesseract may not be installed or file had no legible text)."
         )
-
-    resolved_title = title or Path(filename).stem.replace("_", " ").replace("-", " ").title()
 
     return CVIngestResponse(
         doc_id=doc_id,
