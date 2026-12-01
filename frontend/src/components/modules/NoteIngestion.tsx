@@ -1,5 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Eye, EyeOff, FileUp, FolderPlus, ScanSearch, Type, Upload, UploadCloud, X } from 'lucide-react';
+import {
+  AlertCircle,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Eye,
+  EyeOff,
+  FileText,
+  FileUp,
+  FolderPlus,
+  RotateCcw,
+  RotateCw,
+  ScanSearch,
+  Type,
+  Upload,
+  UploadCloud,
+  X,
+} from 'lucide-react';
 import { useBeaconStore } from '../../store/useBeaconStore';
 import { Region } from '../../types/beacon';
 import { BeaconPulseLoader } from '../motion/BeaconPulseLoader';
@@ -48,6 +65,8 @@ export const NoteIngestion: React.FC = () => {
 
   const activeDoc = documents.find((d) => d.id === activeDocId);
   const [activePageIdx, setActivePageIdx] = useState(0);
+  const [sourceViewMode, setSourceViewMode] = useState<'pages' | 'native_pdf'>('pages');
+  const [pageRotations, setPageRotations] = useState<Record<number, number>>({});
   const [showUploadBox, setShowUploadBox] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -60,7 +79,21 @@ export const NoteIngestion: React.FC = () => {
 
   useEffect(() => {
     setActivePageIdx(0);
+    setSourceViewMode('pages');
+    setPageRotations({});
   }, [activeDoc?.id]);
+
+  const currentPageNum = activeDoc?.cv.pages[activePageIdx]?.page_num ?? 1;
+  const currentRotation = pageRotations[currentPageNum] || 0;
+  const rotatePage = (delta: number) => {
+    setPageRotations((prev) => ({
+      ...prev,
+      [currentPageNum]: ((prev[currentPageNum] || 0) + delta + 360) % 360,
+    }));
+  };
+  const resetPageRotation = () => {
+    setPageRotations((prev) => ({ ...prev, [currentPageNum]: 0 }));
+  };
 
   const page = activeDoc
     ? activeDoc.cv.pages[activePageIdx] || activeDoc.cv.pages[0]
@@ -533,103 +566,230 @@ export const NoteIngestion: React.FC = () => {
         </EditorialRevealItem>
       )}
 
-      {/* CV Inspector Legend + Multi-page Selector */}
-      {page && (
-        <EditorialRevealItem className="flex flex-wrap items-center justify-between gap-3 px-1">
-          {cvInspectorOpen ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="font-mono text-[11px] text-ink-muted">Detected Regions:</span>
-              {(['text', 'formula', 'diagram'] as const).map((type) => (
-                <span
-                  key={type}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface-elevated px-2.5 py-0.5 font-mono text-[11px] text-ink"
-                >
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: REGION_STYLE[type].stroke }}
-                  />
-                  {REGION_STYLE[type].label}
-                </span>
-              ))}
-            </div>
-          ) : (
-            <div />
-          )}
-
-          {activeDoc.cv.pages.length > 1 && (
-            <div className="flex items-center gap-1 rounded-lg border border-border-subtle bg-surface p-0.5">
-              {activeDoc.cv.pages.map((p, idx) => (
+      {/* Source Viewer Controls: View Switcher + Rotation + Page Navigation */}
+      {(page || activeDoc.cv.original_file_url) && (
+        <EditorialRevealItem className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border-subtle bg-surface-elevated px-4 py-2.5 shadow-editorial">
+          <div className="flex flex-wrap items-center gap-2">
+            {activeDoc.cv.original_file_url && activeDoc.cv.file_ext === '.pdf' && (
+              <div className="flex rounded-lg border border-border-subtle bg-surface p-0.5">
                 <button
-                  key={p.page_num}
-                  onClick={() => setActivePageIdx(idx)}
-                  className={`rounded-md px-2.5 py-1 font-mono text-[11px] transition-colors ${
-                    idx === activePageIdx
+                  onClick={() => setSourceViewMode('pages')}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                    sourceViewMode === 'pages'
                       ? 'bg-surface-elevated text-ink shadow-sm'
                       : 'text-ink-muted hover:text-ink'
                   }`}
                 >
-                  Page {p.page_num}
+                  Page View
                 </button>
-              ))}
-            </div>
-          )}
+                <button
+                  onClick={() => setSourceViewMode('native_pdf')}
+                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                    sourceViewMode === 'native_pdf'
+                      ? 'bg-surface-elevated text-ink shadow-sm'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  <FileText className="h-3 w-3" />
+                  <span>Original PDF</span>
+                </button>
+              </div>
+            )}
+
+            {activeDoc.cv.original_file_url && (
+              <a
+                href={activeDoc.cv.original_file_url}
+                download
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-lg border border-border-subtle bg-canvas px-2.5 py-1 font-mono text-[11px] text-ink-muted hover:border-beacon-accent/50 hover:text-ink"
+              >
+                <Download className="h-3 w-3" />
+                <span>Original ({activeDoc.cv.file_ext || 'file'})</span>
+              </a>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {page && sourceViewMode === 'pages' && (
+              <div className="flex items-center gap-1 rounded-lg border border-border-subtle bg-canvas px-1.5 py-0.5">
+                <button
+                  type="button"
+                  onClick={() => rotatePage(-90)}
+                  title="Rotate Left 90°"
+                  className="rounded p-1 text-ink-muted hover:bg-surface hover:text-ink"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+                <span className="min-w-[34px] text-center font-mono text-[11px] text-ink-muted">
+                  {currentRotation}°
+                </span>
+                <button
+                  type="button"
+                  onClick={() => rotatePage(90)}
+                  title="Rotate Right 90°"
+                  className="rounded p-1 text-ink-muted hover:bg-surface hover:text-ink"
+                >
+                  <RotateCw className="h-3.5 w-3.5" />
+                </button>
+                {currentRotation !== 0 && (
+                  <button
+                    type="button"
+                    onClick={resetPageRotation}
+                    className="ml-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] text-beacon-accent hover:bg-surface"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+            )}
+
+            {activeDoc.cv.pages.length > 1 && sourceViewMode === 'pages' && (
+              <div className="flex items-center gap-1 rounded-lg border border-border-subtle bg-surface p-0.5">
+                <button
+                  type="button"
+                  disabled={activePageIdx === 0}
+                  onClick={() => setActivePageIdx((i) => Math.max(0, i - 1))}
+                  className="rounded p-1 text-ink-muted hover:bg-surface-elevated hover:text-ink disabled:opacity-40"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
+                <select
+                  value={activePageIdx}
+                  onChange={(e) => setActivePageIdx(Number(e.target.value))}
+                  className="bg-transparent px-1 font-mono text-[11px] text-ink focus:outline-none"
+                >
+                  {activeDoc.cv.pages.map((p, idx) => (
+                    <option key={p.page_num} value={idx}>
+                      Page {p.page_num} / {activeDoc.cv.pages.length}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={activePageIdx === activeDoc.cv.pages.length - 1}
+                  onClick={() =>
+                    setActivePageIdx((i) =>
+                      Math.min(activeDoc.cv.pages.length - 1, i + 1)
+                    )
+                  }
+                  className="rounded p-1 text-ink-muted hover:bg-surface-elevated hover:text-ink disabled:opacity-40"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
         </EditorialRevealItem>
       )}
 
-      {/* Scanned Note Image + SVG Bounding Box Overlay */}
-      {page && (
+      {/* CV Inspector Legend */}
+      {page && sourceViewMode === 'pages' && cvInspectorOpen && page.regions.length > 0 && (
+        <EditorialRevealItem className="flex flex-wrap items-center gap-3 px-1">
+          <span className="font-mono text-[11px] text-ink-muted">Detected Regions:</span>
+          {(['text', 'formula', 'diagram'] as const).map((type) => (
+            <span
+              key={type}
+              className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface-elevated px-2.5 py-0.5 font-mono text-[11px] text-ink"
+            >
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: REGION_STYLE[type].stroke }}
+              />
+              {REGION_STYLE[type].label}
+            </span>
+          ))}
+        </EditorialRevealItem>
+      )}
+
+      {/* Native Original PDF Reader */}
+      {sourceViewMode === 'native_pdf' && activeDoc.cv.original_file_url && (
         <EditorialRevealItem className="overflow-hidden rounded-2xl border border-border-subtle bg-surface-elevated p-3 shadow-editorial">
-          <div className="relative mx-auto w-full max-w-3xl overflow-hidden rounded-xl border border-border-subtle bg-canvas">
-            <img
-              src={page.image_url}
-              alt={activeDoc.title}
-              className="block h-auto w-full select-none"
-            />
-            {cvInspectorOpen && (
-              <svg
-                viewBox={`0 0 ${page.width} ${page.height}`}
-                className="pointer-events-none absolute inset-0 h-full w-full"
+          <object
+            data={activeDoc.cv.original_file_url}
+            type="application/pdf"
+            className="h-[76vh] w-full rounded-xl border border-border-subtle bg-canvas"
+          >
+            <div className="p-8 text-center text-sm text-ink-muted">
+              Inline PDF preview is not supported in this browser.{' '}
+              <a
+                href={activeDoc.cv.original_file_url}
+                target="_blank"
+                rel="noreferrer"
+                className="font-medium text-beacon-accent underline"
               >
-                {page.regions.map((reg, idx) => {
-                  const [x, y, w, h] = reg.bbox;
-                  const style = REGION_STYLE[reg.type];
-                  const confPct = `${Math.round(reg.confidence * 100)}%`;
-                  return (
-                    <g key={idx}>
-                      <rect
-                        x={x}
-                        y={y}
-                        width={w}
-                        height={h}
-                        rx={6}
-                        fill={style.fill}
-                        stroke={style.stroke}
-                        strokeWidth={2}
-                        strokeDasharray={reg.type === 'diagram' ? '6 4' : undefined}
-                      />
-                      <rect
-                        x={x}
-                        y={Math.max(0, y - 20)}
-                        width={108}
-                        height={20}
-                        rx={4}
-                        fill={style.badgeBg}
-                      />
-                      <text
-                        x={x + 6}
-                        y={Math.max(14, y - 6)}
-                        fill="#FAF7F2"
-                        fontSize="11"
-                        fontFamily="JetBrains Mono, monospace"
-                        fontWeight="500"
-                      >
-                        {style.label} {confPct}
-                      </text>
-                    </g>
-                  );
-                })}
-              </svg>
-            )}
+                Open Original PDF
+              </a>
+            </div>
+          </object>
+        </EditorialRevealItem>
+      )}
+
+      {/* Scanned Note / Slide / Page Image + Rotation + SVG Bounding Box Overlay */}
+      {page && sourceViewMode === 'pages' && (
+        <EditorialRevealItem className="overflow-hidden rounded-2xl border border-border-subtle bg-surface-elevated p-4 shadow-editorial">
+          <div className="flex items-center justify-center overflow-auto rounded-xl border border-border-subtle bg-canvas p-3">
+            <div
+              className="relative mx-auto w-full max-w-3xl transition-transform duration-300 ease-out"
+              style={{
+                transform: `rotate(${currentRotation}deg)`,
+                margin:
+                  currentRotation === 90 || currentRotation === 270
+                    ? '4.5rem auto'
+                    : undefined,
+              }}
+            >
+              <img
+                src={page.image_url}
+                alt={`${activeDoc.title} — Page ${page.page_num}`}
+                className="block h-auto w-full select-none rounded-lg shadow-sm"
+              />
+              {cvInspectorOpen && page.regions.length > 0 && (
+                <svg
+                  viewBox={`0 0 ${page.width} ${page.height}`}
+                  className="pointer-events-none absolute inset-0 h-full w-full"
+                >
+                  {page.regions.map((reg, idx) => {
+                    const [x, y, w, h] = reg.bbox;
+                    const style = REGION_STYLE[reg.type];
+                    const confPct = `${Math.round(reg.confidence * 100)}%`;
+                    return (
+                      <g key={idx}>
+                        <rect
+                          x={x}
+                          y={y}
+                          width={w}
+                          height={h}
+                          rx={6}
+                          fill={style.fill}
+                          stroke={style.stroke}
+                          strokeWidth={2}
+                          strokeDasharray={reg.type === 'diagram' ? '6 4' : undefined}
+                        />
+                        <rect
+                          x={x}
+                          y={Math.max(0, y - 20)}
+                          width={108}
+                          height={20}
+                          rx={4}
+                          fill={style.badgeBg}
+                        />
+                        <text
+                          x={x + 6}
+                          y={Math.max(14, y - 6)}
+                          fill="#FAF7F2"
+                          fontSize="11"
+                          fontFamily="JetBrains Mono, monospace"
+                          fontWeight="500"
+                        >
+                          {style.label} {confPct}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </svg>
+              )}
+            </div>
           </div>
         </EditorialRevealItem>
       )}
