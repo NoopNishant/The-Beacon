@@ -41,6 +41,7 @@ class Settings:
     backend_host: str = os.getenv("BACKEND_HOST", "0.0.0.0")
     backend_port: int = int(os.getenv("BACKEND_PORT", "8000"))
     cors_origins: str = os.getenv("CORS_ORIGINS", "http://localhost:5173")
+    ssl_verify: bool = os.getenv("SSL_VERIFY", "true").lower() not in {"0", "false", "no"}
 
 
 settings = Settings()
