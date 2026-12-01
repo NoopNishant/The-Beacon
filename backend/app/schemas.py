@@ -28,6 +28,8 @@ class CVIngestResponse(BaseModel):
     doc_id: str
     title: str
     raw_text: str
+    original_file_url: Optional[str] = None
+    file_ext: Optional[str] = None
     pages: list[PageInfo]
     diagrams: list[DiagramInfo]
 
