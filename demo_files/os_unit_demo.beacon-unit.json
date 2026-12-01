@@ -1,0 +1,144 @@
+{
+  "kind": "beacon-unit",
+  "exported_at": "2026-12-01T09:44:00.000Z",
+  "unit": {
+    "id": "unit-os-demo",
+    "name": "Unit 1: Operating Systems",
+    "created_at": "12/01/2026"
+  },
+  "documents": [
+    {
+      "id": "doc-os-deadlocks-demo",
+      "title": "Deadlocks & Banker's Algorithm",
+      "subject": "CS 301 · Operating Systems",
+      "unit_id": "unit-os-demo",
+      "uploaded_at": "Demo",
+      "cv": {
+        "doc_id": "doc-os-deadlocks-demo",
+        "title": "Deadlocks & Banker's Algorithm",
+        "raw_text": "A deadlock occurs when four Coffman conditions hold simultaneously: Mutual Exclusion, Hold and Wait, No Preemption, and Circular Wait. Deadlock avoidance uses Banker's Algorithm (Need = Max - Allocation) to ensure a safe sequence exists before allocating resources.",
+        "pages": [],
+        "diagrams": []
+      },
+      "summary": {
+        "tldr": "Deadlocks require all four Coffman conditions simultaneously; breaking any one prevents deadlock, while Banker's Algorithm dynamically avoids unsafe states.",
+        "sections": [
+          {
+            "heading": "1. The Four Coffman Conditions",
+            "bullets": [
+              "Mutual Exclusion: Resource cannot be shared simultaneously.",
+              "Hold and Wait: Process holds one resource while waiting for another.",
+              "No Preemption: Resources are only released voluntarily.",
+              "Circular Wait: A closed cycle of waiting processes exists."
+            ],
+            "related_diagram_id": null
+          },
+          {
+            "heading": "2. Prevention vs. Avoidance",
+            "bullets": [
+              "Prevention invalidates one of the four conditions structurally (e.g., strict resource ordering prevents circular wait).",
+              "Banker's Algorithm checks Need = Max - Allocation to guarantee a safe execution sequence."
+            ],
+            "related_diagram_id": null
+          }
+        ],
+        "key_takeaways": [
+          "All 4 Coffman conditions must hold together for deadlock to occur.",
+          "Safe state guarantees no deadlock; an unsafe state only risks deadlock."
+        ]
+      },
+      "topics": [
+        {
+          "id": "t-coffman",
+          "name": "Coffman Conditions",
+          "importance_score": 10,
+          "pyq_match_level": "high",
+          "summary": "The 4 necessary conditions for deadlock: Mutual Exclusion, Hold & Wait, No Preemption, Circular Wait."
+        },
+        {
+          "id": "t-banker",
+          "name": "Banker's Algorithm & Safe State",
+          "importance_score": 9,
+          "pyq_match_level": "high",
+          "summary": "Safety check using Available, Allocation, Max, and Need matrices."
+        }
+      ],
+      "questions": {
+        "mcqs": [
+          {
+            "question": "Imposing a total ordering on all resource types prevents which Coffman condition?",
+            "options": [
+              "Mutual Exclusion",
+              "Hold and Wait",
+              "No Preemption",
+              "Circular Wait"
+            ],
+            "correct_index": 3,
+            "explanation": "Requiring processes to request resources in strictly increasing order makes a cycle impossible, breaking Circular Wait.",
+            "topic_id": "t-coffman"
+          }
+        ],
+        "short_answer": [
+          {
+            "question": "Is an unsafe state always deadlocked?",
+            "model_answer": "No. An unsafe state means the OS cannot guarantee a safe sequence if all processes request their maximum remaining need, so deadlock is possible but not guaranteed.",
+            "topic_id": "t-banker"
+          }
+        ],
+        "possible_exam_questions": [
+          {
+            "question": "Explain the four Coffman conditions for deadlock and show how Banker's Algorithm determines whether a system is in a safe state.",
+            "marks": 10,
+            "key_points_to_cover": [
+              "Define all 4 Coffman conditions clearly",
+              "State Need[i] = Max[i] - Allocation[i]",
+              "Trace Work and Finish vectors to find a Safe Sequence"
+            ],
+            "topic_id": "t-banker"
+          }
+        ]
+      },
+      "pyqResults": [],
+      "notesResults": [],
+      "mindMap": {
+        "nodes": [
+          {
+            "id": "root-os",
+            "label": "Deadlocks (CS 301)",
+            "category": "root",
+            "details": "Permanent blocking of competing processes."
+          },
+          {
+            "id": "n-coffman",
+            "label": "4 Coffman Conditions",
+            "category": "topic",
+            "details": "Mutual Exclusion, Hold & Wait, No Preemption, Circular Wait."
+          },
+          {
+            "id": "n-banker",
+            "label": "Banker's Algorithm",
+            "category": "topic",
+            "details": "Avoids unsafe states via Need = Max - Allocation."
+          }
+        ],
+        "edges": [
+          { "id": "os-e1", "source": "root-os", "target": "n-coffman", "label": "requires" },
+          { "id": "os-e2", "source": "root-os", "target": "n-banker", "label": "avoided by" }
+        ]
+      }
+    }
+  ],
+  "highlights": [
+    {
+      "id": "hl-os-1",
+      "doc_id": "doc-os-deadlocks-demo",
+      "source_module": "summary",
+      "anchor_id": "summary-tldr",
+      "text": "breaking any one prevents deadlock",
+      "color": "gold",
+      "note": "Classic 2-mark MCQ point: ordering resources breaks Circular Wait.",
+      "created_at": "Demo"
+    }
+  ],
+  "quizAnswers": {}
+}
