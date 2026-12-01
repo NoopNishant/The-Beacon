@@ -18,8 +18,10 @@ MAX_PDF_PAGES = 50
 STORAGE_ROOT = Path(__file__).resolve().parent.parent.parent / "storage"
 DIAGRAMS_DIR = STORAGE_ROOT / "diagrams"
 PAGES_DIR = STORAGE_ROOT / "pages"
+ORIGINALS_DIR = STORAGE_ROOT / "originals"
 DIAGRAMS_DIR.mkdir(parents=True, exist_ok=True)
 PAGES_DIR.mkdir(parents=True, exist_ok=True)
+ORIGINALS_DIR.mkdir(parents=True, exist_ok=True)
 
 _EASYOCR_READER = None
 _EASYOCR_FAILED = False
@@ -304,18 +306,83 @@ def _save_embedded_image_blob(
         return None
 
 
+def _render_text_card_to_page(
+    doc_id: str,
+    page_num: int,
+    heading: str,
+    lines: list[str],
+    base_url: str,
+    *,
+    width: int = 960,
+    height: int = 540,
+) -> PageInfo:
+    """Render a slide or document page into a crisp PNG so it can be viewed & rotated like a page."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    img = Image.new("RGB", (width, height), color=(250, 247, 242))
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([(18, 18), (width - 18, height - 18)], outline=(221, 211, 194), width=2)
+
+    try:
+        font_title = ImageFont.truetype("arial.ttf", 24)
+        font_body = ImageFont.truetype("arial.ttf", 17)
+    except Exception:
+        font_title = ImageFont.load_default()
+        font_body = ImageFont.load_default()
+
+    draw.text((42, 36), heading[:72], fill=(36, 30, 27), font=font_title)
+    draw.line([(42, 74), (width - 42, 74)], fill=(196, 115, 71), width=2)
+
+    y = 94
+    for raw_line in lines:
+        words = raw_line.split()
+        cur = ""
+        for w in words:
+            test = f"{cur} {w}".strip()
+            if len(test) > 88:
+                draw.text((42, y), cur, fill=(36, 30, 27), font=font_body)
+                y += 26
+                cur = w
+                if y > height - 48:
+                    break
+            else:
+                cur = test
+        if y > height - 48:
+            break
+        if cur:
+            draw.text((42, y), cur, fill=(36, 30, 27), font=font_body)
+            y += 28
+
+    page_filename = f"{doc_id}_p{page_num}.png"
+    img.save(str(PAGES_DIR / page_filename))
+    return PageInfo(
+        page_num=page_num,
+        image_url=f"{base_url}/storage/pages/{page_filename}",
+        width=width,
+        height=height,
+        regions=[],
+    )
+
+
 def _extract_pptx(
     doc_id: str, file_bytes: bytes, base_url: str
-) -> tuple[str, list[DiagramInfo]]:
+) -> tuple[str, list[DiagramInfo], list[PageInfo]]:
     from pptx import Presentation
 
     prs = Presentation(io.BytesIO(file_bytes))
     slide_texts: list[str] = []
     diagrams: list[DiagramInfo] = []
+    pages: list[PageInfo] = []
     img_counter = 0
 
     for slide_num, slide in enumerate(prs.slides, start=1):
         parts: list[str] = [f"## Slide {slide_num}"]
+        slide_title = f"Slide {slide_num}"
+        body_lines: list[str] = []
+
+        if slide.shapes.title and slide.shapes.title.text.strip():
+            slide_title = f"Slide {slide_num}: {slide.shapes.title.text.strip()}"
+
         for shape in slide.shapes:
             if shape.has_text_frame:
                 txt = "\n".join(
@@ -323,11 +390,15 @@ def _extract_pptx(
                 )
                 if txt:
                     parts.append(txt)
+                    for ln in txt.splitlines():
+                        if ln.strip():
+                            body_lines.append(ln.strip())
             if shape.has_table:
                 for row in shape.table.rows:
                     row_txt = " | ".join(c.text.strip() for c in row.cells if c.text.strip())
                     if row_txt:
                         parts.append(row_txt)
+                        body_lines.append(row_txt)
             if shape.shape_type == 13:  # PICTURE
                 try:
                     img_counter += 1
@@ -349,15 +420,21 @@ def _extract_pptx(
             if notes:
                 parts.append(f"[Speaker Notes]: {notes}")
 
+        pages.append(
+            _render_text_card_to_page(
+                doc_id, slide_num, slide_title, body_lines, base_url, width=960, height=540
+            )
+        )
+
         if len(parts) > 1:
             slide_texts.append("\n".join(parts))
 
-    return "\n\n".join(slide_texts).strip(), diagrams
+    return "\n\n".join(slide_texts).strip(), diagrams, pages
 
 
 def _extract_docx(
     doc_id: str, file_bytes: bytes, base_url: str
-) -> tuple[str, list[DiagramInfo]]:
+) -> tuple[str, list[DiagramInfo], list[PageInfo]]:
     from docx import Document
 
     doc = Document(io.BytesIO(file_bytes))
@@ -393,7 +470,23 @@ def _extract_docx(
             except Exception:
                 pass
 
-    return "\n\n".join(chunks).strip(), diagrams
+    pages: list[PageInfo] = []
+    lines_per_page = 24
+    for p_idx in range(0, max(1, len(chunks)), lines_per_page):
+        p_num = (p_idx // lines_per_page) + 1
+        pages.append(
+            _render_text_card_to_page(
+                doc_id,
+                p_num,
+                f"Document Page {p_num}",
+                chunks[p_idx : p_idx + lines_per_page],
+                base_url,
+                width=800,
+                height=1000,
+            )
+        )
+
+    return "\n\n".join(chunks).strip(), diagrams, pages
 
 
 def _extract_legacy_binary_text(file_bytes: bytes) -> str:
@@ -432,23 +525,31 @@ def process_cv_ingest(
     ext = Path(filename).suffix.lower()
     resolved_title = title or Path(filename).stem.replace("_", " ").replace("-", " ").title()
 
+    orig_filename = f"{doc_id}{ext}"
+    (ORIGINALS_DIR / orig_filename).write_bytes(file_bytes)
+    original_file_url = f"{clean_base}/storage/originals/{orig_filename}"
+
     if ext in {".txt", ".md"}:
         text = file_bytes.decode("utf-8", errors="replace").strip()
         return CVIngestResponse(
             doc_id=doc_id,
             title=resolved_title,
             raw_text=text,
+            original_file_url=original_file_url,
+            file_ext=ext,
             pages=[],
             diagrams=[],
         )
 
     if ext == ".pptx":
-        text, diagrams = _extract_pptx(doc_id, file_bytes, clean_base)
+        text, diagrams, ppt_pages = _extract_pptx(doc_id, file_bytes, clean_base)
         return CVIngestResponse(
             doc_id=doc_id,
             title=resolved_title,
             raw_text=text or "No readable text found in PowerPoint deck.",
-            pages=[],
+            original_file_url=original_file_url,
+            file_ext=ext,
+            pages=ppt_pages,
             diagrams=diagrams,
         )
 
@@ -458,17 +559,21 @@ def process_cv_ingest(
             doc_id=doc_id,
             title=resolved_title,
             raw_text=text or "Legacy .ppt binary file had limited readable text; save as .pptx or .pdf for full extraction.",
+            original_file_url=original_file_url,
+            file_ext=ext,
             pages=[],
             diagrams=[],
         )
 
     if ext == ".docx":
-        text, diagrams = _extract_docx(doc_id, file_bytes, clean_base)
+        text, diagrams, doc_pages = _extract_docx(doc_id, file_bytes, clean_base)
         return CVIngestResponse(
             doc_id=doc_id,
             title=resolved_title,
             raw_text=text or "No readable text found in Word document.",
-            pages=[],
+            original_file_url=original_file_url,
+            file_ext=ext,
+            pages=doc_pages,
             diagrams=diagrams,
         )
 
@@ -478,6 +583,8 @@ def process_cv_ingest(
             doc_id=doc_id,
             title=resolved_title,
             raw_text=text or "Legacy .doc binary file had limited readable text; save as .docx or .pdf for full extraction.",
+            original_file_url=original_file_url,
+            file_ext=ext,
             pages=[],
             diagrams=[],
         )
@@ -532,6 +639,8 @@ def process_cv_ingest(
         doc_id=doc_id,
         title=resolved_title,
         raw_text=combined_text,
+        original_file_url=original_file_url,
+        file_ext=ext,
         pages=pages,
         diagrams=all_diagrams,
     )
