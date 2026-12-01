@@ -38,6 +38,7 @@ const DOCUMENTS_STORAGE_KEY = 'beacon-documents-v1';
 const QUIZ_STORAGE_KEY = 'beacon-quiz-v1';
 const UNITS_STORAGE_KEY = 'beacon-units-v1';
 const SESSION_STORAGE_KEY = 'beacon-session-v1';
+const SEEDED_STORAGE_KEY = 'beacon-seeded-v1';
 
 interface SavedSession {
   activeDocId: string;
@@ -237,8 +238,37 @@ const AUTO_SEQUENCE: AutoStage[] = [
 ];
 
 export const useBeaconStore = create<BeaconState>((set, get) => {
-  const initialDocs = loadDocuments();
-  const initialUnits = loadUnits();
+  let initialDocs = loadDocuments();
+  let initialUnits = loadUnits();
+  let initialHighlights = loadHighlights();
+
+  const isSeeded = (() => {
+    try {
+      return localStorage.getItem(SEEDED_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  })();
+
+  if (!isSeeded && initialDocs.length === 0) {
+    const demoUnit: StudyUnit = {
+      id: 'unit-demo-starter',
+      name: 'Demo Study Pack',
+      created_at: new Date().toLocaleDateString(),
+    };
+    initialUnits = [demoUnit];
+    initialDocs = MOCK_DOCUMENTS.map((d) => ({ ...d, unit_id: demoUnit.id }));
+    initialHighlights = MOCK_INITIAL_HIGHLIGHTS;
+    saveUnits(initialUnits);
+    saveDocuments(initialDocs);
+    saveHighlights(initialHighlights);
+    try {
+      localStorage.setItem(SEEDED_STORAGE_KEY, '1');
+    } catch {
+      // ignore
+    }
+  }
+
   const savedSess = loadSession();
   const restoredDocId =
     savedSess.activeDocId && initialDocs.some((d) => d.id === savedSess.activeDocId)
@@ -267,7 +297,7 @@ export const useBeaconStore = create<BeaconState>((set, get) => {
     sidebarOpen: true,
     cvInspectorOpen: true,
     selectedTopicId: savedSess.selectedTopicId ?? null,
-    highlights: loadHighlights(),
+    highlights: initialHighlights,
     previewOpen: false,
     previewLoading: false,
     previewData: null,
