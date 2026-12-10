@@ -39,6 +39,54 @@ const QUIZ_STORAGE_KEY = 'beacon-quiz-v1';
 const UNITS_STORAGE_KEY = 'beacon-units-v1';
 const SESSION_STORAGE_KEY = 'beacon-session-v1';
 const SEEDED_STORAGE_KEY = 'beacon-seeded-v1';
+const THEME_STORAGE_KEY = 'beacon-theme-v1';
+const CITY_STORAGE_KEY = 'beacon-city-v1';
+
+export interface CityState {
+  extraFloors: number;
+  extraBuildings: number;
+  masteredTopicIds: string[];
+}
+
+function loadCityState(): CityState {
+  try {
+    const raw = localStorage.getItem(CITY_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<CityState>;
+      return {
+        extraFloors: Number(parsed.extraFloors) || 0,
+        extraBuildings: Number(parsed.extraBuildings) || 0,
+        masteredTopicIds: Array.isArray(parsed.masteredTopicIds)
+          ? parsed.masteredTopicIds
+          : [],
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return { extraFloors: 0, extraBuildings: 0, masteredTopicIds: [] };
+}
+
+function saveCityState(city: CityState) {
+  try {
+    localStorage.setItem(CITY_STORAGE_KEY, JSON.stringify(city));
+  } catch {
+    // ignore
+  }
+}
+
+function loadTheme(): 'day' | 'night' {
+  try {
+    const t = localStorage.getItem(THEME_STORAGE_KEY);
+    if (t === 'night' || t === 'day') {
+      document.documentElement.setAttribute('data-theme', t);
+      return t;
+    }
+  } catch {
+    // ignore
+  }
+  return 'day';
+}
 
 interface SavedSession {
   activeDocId: string;
@@ -158,6 +206,12 @@ interface BeaconState {
   viewMode: ViewMode;
   sidebarOpen: boolean;
   cvInspectorOpen: boolean;
+  theme: 'day' | 'night';
+  toggleTheme: () => void;
+  cityState: CityState;
+  addCityFloor: () => void;
+  addCityBuilding: () => void;
+  toggleTopicMastered: (topicId: string) => void;
   selectedTopicId: string | null;
   highlights: Highlight[];
   previewOpen: boolean;
@@ -296,6 +350,8 @@ export const useBeaconStore = create<BeaconState>((set, get) => {
       savedSess.viewMode || (initialDocs.length > 0 ? 'split' : 'focused'),
     sidebarOpen: true,
     cvInspectorOpen: true,
+    theme: loadTheme(),
+    cityState: loadCityState(),
     selectedTopicId: savedSess.selectedTopicId ?? null,
     highlights: initialHighlights,
     previewOpen: false,
@@ -514,6 +570,46 @@ export const useBeaconStore = create<BeaconState>((set, get) => {
   },
 
   toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
+
+  toggleTheme: () =>
+    set((s) => {
+      const next = s.theme === 'day' ? 'night' : 'day';
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, next);
+        document.documentElement.setAttribute('data-theme', next);
+      } catch {
+        // ignore
+      }
+      return { theme: next };
+    }),
+
+  addCityFloor: () =>
+    set((s) => {
+      const next = { ...s.cityState, extraFloors: s.cityState.extraFloors + 1 };
+      saveCityState(next);
+      return { cityState: next };
+    }),
+
+  addCityBuilding: () =>
+    set((s) => {
+      const next = {
+        ...s.cityState,
+        extraBuildings: s.cityState.extraBuildings + 1,
+      };
+      saveCityState(next);
+      return { cityState: next };
+    }),
+
+  toggleTopicMastered: (topicId) =>
+    set((s) => {
+      const exists = s.cityState.masteredTopicIds.includes(topicId);
+      const masteredTopicIds = exists
+        ? s.cityState.masteredTopicIds.filter((id) => id !== topicId)
+        : [...s.cityState.masteredTopicIds, topicId];
+      const next = { ...s.cityState, masteredTopicIds };
+      saveCityState(next);
+      return { cityState: next };
+    }),
 
   toggleCvInspector: () => set((s) => ({ cvInspectorOpen: !s.cvInspectorOpen })),
 
