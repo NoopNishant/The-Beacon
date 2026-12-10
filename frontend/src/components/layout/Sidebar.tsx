@@ -1,7 +1,10 @@
 import React, { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  Award,
   BookOpen,
+  Building2,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Download,
@@ -9,15 +12,25 @@ import {
   FileText,
   Folder,
   FolderPlus,
+  Globe2,
+  HelpCircle,
   Highlighter,
   Image as ImageIcon,
+  Layers,
+  Maximize2,
+  Moon,
   PanelLeftClose,
+  Plus,
+  Sun,
   Trash2,
   Upload,
+  X,
   ZoomIn,
 } from 'lucide-react';
 import { useBeaconStore } from '../../store/useBeaconStore';
-import { ExportedUnitBundle, HighlightColor, StudyUnit, WorkspaceDocument } from '../../types/beacon';
+import { ExportedUnitBundle, HighlightColor, StudyUnit, TopicItem, WorkspaceDocument } from '../../types/beacon';
+import { SketchDeskLamp3D } from '../motion/SketchElements3D';
+import { City3DViewport, CityTopicSlot } from '../modules/City3DViewport';
 
 const COLOR_DOT: Record<HighlightColor, string> = {
   gold: 'bg-[#E5C158]',
@@ -50,9 +63,19 @@ export const Sidebar: React.FC = () => {
     setZoomedDiagramId,
     jumpToHighlight,
     removeHighlight,
+    theme,
+    toggleTheme,
+    cityState,
+    addCityFloor,
+    addCityBuilding,
+    toggleTopicMastered,
+    setSelectedTopicId,
+    setActiveModule,
   } = useBeaconStore();
 
-  const [activeTab, setActiveTab] = useState<'library' | 'diagrams' | 'highlights'>('library');
+  const [activeTab, setActiveTab] = useState<'library' | 'diagrams' | 'highlights' | 'city'>('library');
+  const [cityExpanded, setCityExpanded] = useState(false);
+  const [inspectedTopicKey, setInspectedTopicKey] = useState<string | null>(null);
   const [showNewUnit, setShowNewUnit] = useState(false);
   const [newUnitName, setNewUnitName] = useState('');
   const [collapsedUnits, setCollapsedUnits] = useState<Record<string, boolean>>({});
@@ -64,6 +87,27 @@ export const Sidebar: React.FC = () => {
     ? highlights.filter((h) => h.doc_id === activeDoc.id)
     : [];
   const diagramCount = activeDoc?.cv.diagrams.length ?? 0;
+
+  const allCityTopics: (TopicItem & { docTitle: string; docId: string; uniqueKey: string })[] = [];
+  documents.forEach((doc) => {
+    doc.topics.forEach((t) => {
+      allCityTopics.push({
+        ...t,
+        docTitle: doc.title,
+        docId: doc.id,
+        uniqueKey: `${doc.id}::${t.id}`,
+      });
+    });
+  });
+  const cityTopicSlots: CityTopicSlot[] = allCityTopics.map((t) => ({
+    uniqueKey: t.uniqueKey,
+    name: t.name,
+    docTitle: t.docTitle,
+    mastered: cityState.masteredTopicIds.includes(t.uniqueKey),
+  }));
+  const totalBuildings = 116 + cityState.extraBuildings;
+  const floorsPerBuilding = 2 + cityState.extraFloors;
+  const inspectedTopic = allCityTopics.find((t) => t.uniqueKey === inspectedTopicKey) || null;
 
   const handleCreateUnit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -208,10 +252,10 @@ export const Sidebar: React.FC = () => {
           </div>
 
           {/* Section Switcher */}
-          <div className="grid grid-cols-3 gap-1 border-b border-border-subtle bg-surface p-1.5">
+          <div className="grid grid-cols-4 gap-1 border-b border-border-subtle bg-surface p-1.5">
             <button
               onClick={() => setActiveTab('library')}
-              className={`flex flex-col items-center gap-1 rounded-md py-1.5 text-[11px] font-medium transition-colors ${
+              className={`flex flex-col items-center gap-1 rounded-md py-1.5 text-[10px] font-medium transition-colors ${
                 activeTab === 'library'
                   ? 'bg-surface-elevated text-ink shadow-sm'
                   : 'text-ink-muted hover:text-ink'
@@ -222,18 +266,18 @@ export const Sidebar: React.FC = () => {
             </button>
             <button
               onClick={() => setActiveTab('diagrams')}
-              className={`flex flex-col items-center gap-1 rounded-md py-1.5 text-[11px] font-medium transition-colors ${
+              className={`flex flex-col items-center gap-1 rounded-md py-1.5 text-[10px] font-medium transition-colors ${
                 activeTab === 'diagrams'
                   ? 'bg-surface-elevated text-ink shadow-sm'
                   : 'text-ink-muted hover:text-ink'
               }`}
             >
               <ImageIcon className="h-3.5 w-3.5" />
-              <span>Figures ({diagramCount})</span>
+              <span>Fig ({diagramCount})</span>
             </button>
             <button
               onClick={() => setActiveTab('highlights')}
-              className={`flex flex-col items-center gap-1 rounded-md py-1.5 text-[11px] font-medium transition-colors ${
+              className={`flex flex-col items-center gap-1 rounded-md py-1.5 text-[10px] font-medium transition-colors ${
                 activeTab === 'highlights'
                   ? 'bg-surface-elevated text-ink shadow-sm'
                   : 'text-ink-muted hover:text-ink'
@@ -241,6 +285,17 @@ export const Sidebar: React.FC = () => {
             >
               <Highlighter className="h-3.5 w-3.5" />
               <span>Vault ({docHighlights.length})</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('city')}
+              className={`flex flex-col items-center gap-1 rounded-md py-1.5 text-[10px] font-medium transition-colors ${
+                activeTab === 'city'
+                  ? 'bg-surface-elevated text-ink shadow-sm'
+                  : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              <Building2 className="h-3.5 w-3.5 text-beacon-accent" />
+              <span>City</span>
             </button>
           </div>
 
@@ -485,6 +540,214 @@ export const Sidebar: React.FC = () => {
                 )}
               </>
             )}
+
+            {activeTab === 'city' && (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                    3D Study City
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={toggleTheme}
+                      title="Toggle City Night / Day View"
+                      className="inline-flex items-center gap-1 rounded-md border border-border-subtle bg-surface-elevated px-1.5 py-0.5 font-mono text-[10px] text-ink hover:border-beacon-accent/50"
+                    >
+                      {theme === 'night' ? (
+                        <Sun className="h-3 w-3 text-beacon-glow" />
+                      ) : (
+                        <Moon className="h-3 w-3 text-beacon-accent" />
+                      )}
+                      <span>{theme === 'night' ? 'Day' : 'Night'}</span>
+                    </button>
+                    <button
+                      onClick={() => setCityExpanded(true)}
+                      title="Expand full-screen 3D City"
+                      className="inline-flex items-center gap-1 rounded-md border border-border-subtle bg-surface-elevated px-2 py-0.5 font-mono text-[10px] text-beacon-accent hover:border-beacon-accent/50"
+                    >
+                      <Maximize2 className="h-3 w-3" />
+                      <span>Expand</span>
+                    </button>
+                  </div>
+                </div>
+
+                <City3DViewport
+                  totalBuildings={totalBuildings}
+                  floorsPerBuilding={floorsPerBuilding}
+                  topics={cityTopicSlots}
+                  selectedTopicKey={inspectedTopicKey}
+                  onSelectTopic={setInspectedTopicKey}
+                  isNight={theme === 'night'}
+                  heightClass="h-[250px]"
+                />
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div className="rounded-lg border border-border-subtle bg-pastel-yellow/25 px-2 py-1.5">
+                    <span className="font-mono text-[9px] uppercase text-ink-muted">Lit Topics</span>
+                    <p className="font-serif text-sm font-semibold text-ink">{allCityTopics.length}</p>
+                  </div>
+                  <div className="rounded-lg border border-border-subtle bg-pastel-green/25 px-2 py-1.5">
+                    <span className="font-mono text-[9px] uppercase text-ink-muted">Mastered</span>
+                    <p className="font-serif text-sm font-semibold text-ink">
+                      {allCityTopics.filter((t) => cityState.masteredTopicIds.includes(t.uniqueKey)).length}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    onClick={addCityFloor}
+                    className="sketch-btn inline-flex items-center justify-center gap-1 border border-border-subtle bg-pastel-yellow/40 py-1.5 font-mono text-[10px] font-medium text-ink"
+                  >
+                    <Layers className="h-3 w-3 text-beacon-accent" />
+                    <span>+ Floor</span>
+                  </button>
+                  <button
+                    onClick={addCityBuilding}
+                    className="sketch-btn inline-flex items-center justify-center gap-1 border border-border-subtle bg-pastel-green/40 py-1.5 font-mono text-[10px] font-medium text-ink"
+                  >
+                    <Plus className="h-3 w-3" />
+                    <span>+ Building</span>
+                  </button>
+                </div>
+
+                {inspectedTopic && (
+                  <div className="rounded-xl border border-beacon-accent/50 bg-surface-elevated p-2.5 space-y-2">
+                    <p className="truncate font-mono text-[9px] text-ink-muted">
+                      {inspectedTopic.docTitle}
+                    </p>
+                    <p className="font-serif text-xs font-semibold text-ink">
+                      {inspectedTopic.name}
+                    </p>
+                    <div className="flex flex-wrap gap-1">
+                      <button
+                        onClick={() => toggleTopicMastered(inspectedTopic.uniqueKey)}
+                        className="inline-flex items-center gap-1 rounded border border-border-subtle bg-pastel-green/40 px-2 py-0.5 font-mono text-[10px] text-ink"
+                      >
+                        {cityState.masteredTopicIds.includes(inspectedTopic.uniqueKey) ? (
+                          <CheckCircle2 className="h-3 w-3" />
+                        ) : (
+                          <Award className="h-3 w-3 text-beacon-accent" />
+                        )}
+                        <span>
+                          {cityState.masteredTopicIds.includes(inspectedTopic.uniqueKey)
+                            ? 'Mastered'
+                            : 'Master'}
+                        </span>
+                      </button>
+                      <button
+                        onClick={() => {
+                          setActiveDoc(inspectedTopic.docId);
+                          setSelectedTopicId(inspectedTopic.id);
+                          setActiveModule('quiz');
+                        }}
+                        className="inline-flex items-center gap-1 rounded border border-border-subtle bg-canvas px-2 py-0.5 font-mono text-[10px] text-ink"
+                      >
+                        <HelpCircle className="h-3 w-3 text-beacon-accent" />
+                        <span>Quiz</span>
+                      </button>
+                      <button
+                        onClick={() => {
+                          setActiveDoc(inspectedTopic.docId);
+                          setSelectedTopicId(inspectedTopic.id);
+                          setActiveModule('web');
+                        }}
+                        className="inline-flex items-center gap-1 rounded border border-border-subtle bg-canvas px-2 py-0.5 font-mono text-[10px] text-ink"
+                      >
+                        <Globe2 className="h-3 w-3 text-beacon-accent" />
+                        <span>PYQs</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Full-screen Expanded 3D City Modal */}
+          <AnimatePresence>
+            {cityExpanded && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => setCityExpanded(false)}
+                className="fixed inset-0 z-50 flex items-center justify-center p-4 lg:p-8 backdrop-blur-xs"
+                style={{ backgroundColor: 'rgba(20, 16, 14, 0.45)' }}
+              >
+                <motion.div
+                  initial={{ scale: 0.95, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  exit={{ scale: 0.95, opacity: 0 }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="sketch-card w-full max-w-6xl border border-border-subtle bg-surface-elevated p-4"
+                >
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Building2 className="h-4 w-4 text-beacon-accent" />
+                      <h3 className="font-serif text-lg font-medium text-ink">
+                        Study Metropolis — {totalBuildings} Buildings · {floorsPerBuilding}+ Floors
+                      </h3>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={toggleTheme}
+                        className="sketch-btn inline-flex items-center gap-1 border border-border-subtle bg-pastel-beige px-3 py-1 text-xs font-medium text-ink"
+                      >
+                        {theme === 'night' ? (
+                          <Sun className="h-3.5 w-3.5 text-beacon-glow" />
+                        ) : (
+                          <Moon className="h-3.5 w-3.5 text-beacon-accent" />
+                        )}
+                        <span>{theme === 'night' ? 'Day View' : 'Night View'}</span>
+                      </button>
+                      <button
+                        onClick={addCityFloor}
+                        className="sketch-btn inline-flex items-center gap-1 border border-border-subtle bg-pastel-yellow/50 px-3 py-1 text-xs font-medium text-ink"
+                      >
+                        <Layers className="h-3.5 w-3.5 text-beacon-accent" />
+                        <span>+ Add Floor</span>
+                      </button>
+                      <button
+                        onClick={addCityBuilding}
+                        className="sketch-btn inline-flex items-center gap-1 border border-border-subtle bg-pastel-green/50 px-3 py-1 text-xs font-medium text-ink"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>+ Add Building</span>
+                      </button>
+                      <button
+                        onClick={() => setCityExpanded(false)}
+                        className="rounded-lg p-1.5 text-ink-muted hover:bg-surface hover:text-ink"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                  <City3DViewport
+                    totalBuildings={totalBuildings}
+                    floorsPerBuilding={floorsPerBuilding}
+                    topics={cityTopicSlots}
+                    selectedTopicKey={inspectedTopicKey}
+                    onSelectTopic={setInspectedTopicKey}
+                    isNight={theme === 'night'}
+                    heightClass="h-[72vh]"
+                  />
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Cozy 3D Sketch Desk Lamp Footer */}
+          <div className="flex items-center justify-between border-t border-border-subtle bg-canvas/40 px-3 py-2">
+            <div className="min-w-0">
+              <p className="font-serif text-xs font-medium text-ink">
+                {theme === 'night' ? 'Cozy Night Desk' : 'Warm Study Desk'}
+              </p>
+              <p className="font-mono text-[10px] text-ink-muted">
+                All progress auto-saved
+              </p>
+            </div>
+            <SketchDeskLamp3D isNight={theme === 'night'} className="scale-75 origin-right" />
           </div>
         </motion.aside>
       )}
