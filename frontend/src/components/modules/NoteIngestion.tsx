@@ -21,6 +21,11 @@ import { useBeaconStore } from '../../store/useBeaconStore';
 import { Region } from '../../types/beacon';
 import { BeaconPulseLoader } from '../motion/BeaconPulseLoader';
 import { EditorialRevealGroup, EditorialRevealItem } from '../motion/EditorialReveal';
+import {
+  SketchBookStack3D,
+  SketchDeskLamp3D,
+  SketchStickyNote3D,
+} from '../motion/SketchElements3D';
 import { HighlightedText, HighlighterLayer } from './HighlighterLayer';
 
 const REGION_STYLE: Record<
@@ -61,6 +66,7 @@ export const NoteIngestion: React.FC = () => {
     createUnit,
     importBundleFromJson,
     loadSampleWorkspace,
+    theme,
   } = useBeaconStore();
 
   const activeDoc = documents.find((d) => d.id === activeDocId);
@@ -172,13 +178,18 @@ export const NoteIngestion: React.FC = () => {
 
   if (!activeDoc) {
     return (
-      <EditorialRevealGroup className="mx-auto max-w-2xl space-y-5 py-6 pb-24">
+      <EditorialRevealGroup className="mx-auto max-w-2xl space-y-5 py-4 pb-24">
         <EditorialRevealItem className="text-center">
+          <div className="mb-2 flex items-center justify-center gap-4">
+            <SketchBookStack3D />
+            <SketchDeskLamp3D isNight={theme === 'night'} />
+            <SketchStickyNote3D />
+          </div>
           <h3 className="font-serif text-2xl font-medium text-ink">
             Start a Fresh Study Session
           </h3>
           <p className="mt-1.5 text-sm text-ink-muted">
-            Upload a handwritten/printed note image or PDF, or paste raw lecture text. Everything you generate and highlight is saved automatically.
+            Upload a handwritten/printed note image, 50-page PDF, PPT, or Word doc, or paste raw lecture text. Everything you generate and highlight is saved automatically.
           </p>
         </EditorialRevealItem>
 
@@ -197,7 +208,7 @@ export const NoteIngestion: React.FC = () => {
           </EditorialRevealItem>
         )}
 
-        <EditorialRevealItem className="rounded-2xl border border-border-subtle bg-surface-elevated p-6 shadow-editorial">
+        <EditorialRevealItem className="sketch-card border border-border-subtle bg-surface-elevated p-6">
           <form onSubmit={handleUploadSubmit} className="space-y-4">
             <div
               onDragOver={(e) => {
@@ -338,13 +349,13 @@ export const NoteIngestion: React.FC = () => {
               Click any file to load it immediately
             </span>
           </div>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
             <button
               type="button"
               onClick={handleLoadPublicDemoPng}
-              className="rounded-xl border border-border-subtle bg-surface-elevated p-3 text-left transition-colors hover:border-beacon-accent/60"
+              className="sketch-card border border-border-subtle bg-pastel-red/25 p-3 text-left"
             >
-              <p className="font-mono text-[11px] font-medium text-beacon-accent">
+              <p className="font-mono text-[11px] font-medium text-ink">
                 sample_thermo_note.png
               </p>
               <p className="mt-0.5 text-[11px] text-ink-muted">
@@ -354,9 +365,9 @@ export const NoteIngestion: React.FC = () => {
             <button
               type="button"
               onClick={handleLoadPublicDemoTxt}
-              className="rounded-xl border border-border-subtle bg-surface-elevated p-3 text-left transition-colors hover:border-beacon-accent/60"
+              className="sketch-card border border-border-subtle bg-pastel-green/25 p-3 text-left"
             >
-              <p className="font-mono text-[11px] font-medium text-beacon-accent">
+              <p className="font-mono text-[11px] font-medium text-ink">
                 os_deadlocks_notes.txt
               </p>
               <p className="mt-0.5 text-[11px] text-ink-muted">
@@ -366,9 +377,9 @@ export const NoteIngestion: React.FC = () => {
             <button
               type="button"
               onClick={handleLoadPublicDemoUnit}
-              className="rounded-xl border border-border-subtle bg-surface-elevated p-3 text-left transition-colors hover:border-beacon-accent/60"
+              className="sketch-card border border-border-subtle bg-pastel-yellow/30 p-3 text-left"
             >
-              <p className="font-mono text-[11px] font-medium text-beacon-accent">
+              <p className="font-mono text-[11px] font-medium text-ink">
                 os_unit_demo.beacon-unit.json
               </p>
               <p className="mt-0.5 text-[11px] text-ink-muted">
