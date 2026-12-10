@@ -7,9 +7,11 @@ import {
   Columns2,
   Download,
   Maximize2,
+  Moon,
   PanelLeftOpen,
   Save,
   Sparkles,
+  Sun,
   Upload,
   X,
 } from 'lucide-react';
@@ -54,6 +56,8 @@ export const TopBar: React.FC = () => {
     highlights,
     quizAnswers,
     importBundleFromJson,
+    theme,
+    toggleTheme,
   } = useBeaconStore();
 
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -115,9 +119,32 @@ export const TopBar: React.FC = () => {
 
         <div className="flex items-center gap-2">
           <button
+            onClick={toggleTheme}
+            title={theme === 'day' ? 'Switch to Cozy Night Mode' : 'Switch to Warm Day Mode'}
+            className="sketch-btn inline-flex items-center gap-1.5 border border-border-subtle bg-pastel-beige px-2.5 py-1.5 text-xs font-medium text-ink"
+          >
+            <motion.span
+              key={theme}
+              initial={{ rotate: -30, scale: 0.8 }}
+              animate={{ rotate: 0, scale: 1 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 20 }}
+              className="flex items-center"
+            >
+              {theme === 'day' ? (
+                <Moon className="h-3.5 w-3.5 text-beacon-accent" />
+              ) : (
+                <Sun className="h-3.5 w-3.5 text-beacon-glow" />
+              )}
+            </motion.span>
+            <span className="hidden lg:inline">
+              {theme === 'day' ? 'Cozy Night' : 'Warm Day'}
+            </span>
+          </button>
+
+          <button
             onClick={() => importInputRef.current?.click()}
             title="Import saved note or unit (.json)"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-elevated px-2.5 py-1.5 text-xs font-medium text-ink transition-colors hover:border-beacon-accent/50"
+            className="sketch-btn inline-flex items-center gap-1.5 border border-border-subtle bg-surface-elevated px-2.5 py-1.5 text-xs font-medium text-ink"
           >
             <Upload className="h-3.5 w-3.5 text-ink-muted" />
             <span className="hidden md:inline">Import</span>
