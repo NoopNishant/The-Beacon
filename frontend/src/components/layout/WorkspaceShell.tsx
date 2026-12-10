@@ -67,7 +67,7 @@ export const WorkspaceShell: React.FC = () => {
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <TopBar />
 
-        <main className="relative flex-1 overflow-hidden">
+        <main className="sketch-paper-bg relative flex-1 overflow-hidden">
           {viewMode === 'focused' ? (
             <div className="h-full overflow-y-auto px-4 py-6 lg:px-8">
               <div className={activeModule === 'mindmap' ? 'mx-auto max-w-6xl' : 'mx-auto max-w-4xl'}>
