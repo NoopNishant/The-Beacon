@@ -66,7 +66,13 @@ async def _call_llm_json(system_prompt: str, user_prompt: str) -> Any:
         if provider == "gemini":
             primary_model = model or "gemini-2.5-flash-lite"
             candidate_models = [primary_model]
-            for fb in ("gemini-2.5-flash", "gemini-flash-lite-latest"):
+            for fb in (
+                "gemini-2.5-flash",
+                "gemini-flash-lite-latest",
+                "gemini-flash-latest",
+                "gemini-3-flash-preview",
+                "gemini-3.1-flash-lite-preview",
+            ):
                 if fb not in candidate_models:
                     candidate_models.append(fb)
 
@@ -77,19 +83,24 @@ async def _call_llm_json(system_prompt: str, user_prompt: str) -> Any:
                     f"{gm}:generateContent?key={api_key}"
                 )
                 for attempt in range(2):
-                    resp = await client.post(
-                        url,
-                        timeout=45.0,
-                        json={
-                            "system_instruction": {"parts": [{"text": system_prompt}]},
-                            "contents": [{"parts": [{"text": user_prompt}]}],
-                            "generationConfig": {
-                                "responseMimeType": "application/json",
-                                "temperature": 0.3,
-                                "maxOutputTokens": 8192,
+                    try:
+                        resp = await client.post(
+                            url,
+                            timeout=35.0,
+                            json={
+                                "system_instruction": {"parts": [{"text": system_prompt}]},
+                                "contents": [{"parts": [{"text": user_prompt}]}],
+                                "generationConfig": {
+                                    "responseMimeType": "application/json",
+                                    "temperature": 0.3,
+                                    "maxOutputTokens": 8192,
+                                },
                             },
-                        },
-                    )
+                        )
+                    except httpx.TimeoutException:
+                        last_err = f"Timeout calling {gm}"
+                        continue
+
                     if not resp.is_error:
                         data = resp.json()
                         content = data["candidates"][0]["content"]["parts"][0]["text"]
@@ -100,7 +111,7 @@ async def _call_llm_json(system_prompt: str, user_prompt: str) -> Any:
                             continue
                     last_err = f"Gemini API error ({resp.status_code}): {resp.text}"
                     if resp.status_code in {429, 503}:
-                        await asyncio.sleep(1.0)
+                        await asyncio.sleep(0.8)
                         continue
                     break
             raise ValueError(last_err)
